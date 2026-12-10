@@ -35,7 +35,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include "printf.h"
+#include "kprintf.h"
 
 
 // define this globally (e.g. gcc -DPRINTF_INCLUDE_CONFIG_H ...) to include the
@@ -119,7 +119,7 @@
 #include <float.h>
 #endif
 
-#include "sink.h"
+#include "drivers/screen/tty.h"
 
 // output function type
 typedef void (*out_fct_type)(char character, void* buffer, size_t idx, size_t maxlen);
@@ -131,22 +131,10 @@ typedef struct {
   void* arg;
 } out_fct_wrap_type;
 
-static int default_sink = -1;
-
-void kprintf_set_default_sink(int id)
-{
-    default_sink = id;
-}
-
-int kprintf_get_default_sink()
-{
-    return default_sink;
-}
-
 
 void _putchar(char character)
 {
-  sink_write(default_sink, character);
+  tty_console_putc(character);
 }
 
 
@@ -876,6 +864,44 @@ static int _vsnprintf(out_fct_type out, char* buffer, const size_t maxlen, const
 
   // return written chars without terminating \0
   return (int)idx;
+}
+
+int kvprintf_ext(
+    kprintf_output_fn output_fn,
+    void *arg,
+    const char *format,
+    va_list args)
+{
+    if (!output_fn || !format)
+        return -1;
+
+    out_fct_wrap_type wrapper = {
+        .fct = output_fn,
+        .arg = arg
+    };
+
+    return _vsnprintf(
+        _out_fct,
+        (char *)&wrapper,
+        (size_t)-1,
+        format,
+        args
+    );
+}
+
+int kprintf_ext(
+    kprintf_output_fn output_fn,
+    void *arg,
+    const char *format,
+    ...)
+{
+    va_list args;
+    va_start(args, format);
+
+    int ret = kvprintf_ext(output_fn, arg, format, args);
+
+    va_end(args);
+    return ret;
 }
 
 

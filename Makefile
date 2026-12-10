@@ -28,6 +28,9 @@ LDFLAGS = -T $(SRC_DIR)/link.ld \
           -nostdlib \
           -z max-page-size=0x1000
 
+
+.DEFAULT_GOAL := all
+
 include src/Makefile
 
 .PHONY: all clean create run run_efi debug

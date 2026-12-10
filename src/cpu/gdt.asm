@@ -1,6 +1,7 @@
 BITS 64
 
 global _gdt_flush
+global _tss_load
 
 section .text
 
@@ -21,3 +22,8 @@ _gdt_flush:
         mov gs, ax
         mov ss, ax
         ret
+
+_tss_load:
+    mov ax, di
+    ltr ax
+    ret

@@ -41,6 +41,23 @@ extern "C" {
 #endif
 
 
+typedef void (*kprintf_output_fn)(char ch, void *arg);
+
+int kprintf_ext(
+    kprintf_output_fn output_fn,
+    void *arg,
+    const char *format,
+    ...
+);
+
+int kvprintf_ext(
+    kprintf_output_fn output_fn,
+    void *arg,
+    const char *format,
+    va_list args
+);
+
+
 /**
  * Output a character to a custom device like UART, used by the printf() function
  * This function is declared here only. You have to write your custom implementation somewhere
@@ -109,8 +126,6 @@ int kvprintf_(const char* format, va_list va);
 int fctprintf(void (*out)(char character, void* arg), void* arg, const char* format, ...);
 
 
-void kprintf_set_default_sink(int id);
-int kprintf_get_default_sink();
 
 #ifdef __cplusplus
 }

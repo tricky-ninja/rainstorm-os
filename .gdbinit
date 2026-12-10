@@ -1,6 +1,6 @@
 set disassembly-flavor intel
 
-file build/Rainstorm/boot/rainstorm
+file build/rainstorm/boot/rainstorm
 target remote localhost:1234
 b _start
 

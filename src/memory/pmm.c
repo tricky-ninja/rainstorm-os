@@ -32,7 +32,7 @@ void pmm_init(struct limine_memmap_response *memmap, uint64_t hhdm_offset)
     bitmap_size = bitmap_size_from_frames(total_frames);
 
     // find usable region to place bitmap
-    phys_addr_t bitmap_start_phys = 0;
+    phys_addr_t bitmap_start_phys = PMM_INVALID_ADDRESS;
     for (uint64_t i = 0; i < memmap->entry_count; i++)
     {
         struct limine_memmap_entry *entry = memmap->entries[i];
@@ -40,12 +40,15 @@ void pmm_init(struct limine_memmap_response *memmap, uint64_t hhdm_offset)
             continue;
         if (entry->length < bitmap_size)
             continue;
+        // Don't place the bitmap in low memory.
+        if (entry->base < 0x100000)
+            continue;
         bitmap_start_phys = entry->base;
         break;
     }
 
     if (bitmap_start_phys == 0)
-        kpanic("pmm_init: No usable region found for bitmap");
+        panic("pmm_init: No usable region found for bitmap");
 
     bitmap_start = (uint8_t *)HHDM_PHYS_TO_VIRT(bitmap_start_phys);
 
@@ -68,7 +71,7 @@ void pmm_init(struct limine_memmap_response *memmap, uint64_t hhdm_offset)
         pmm_mark_allocated(bitmap_start_phys + (frame * PAGE_SIZE));
     }
 
-    klog_debug("bitmap_size=%lluKB frames=%llu", bitmap_size, total_frames);
+    klog_debug("bitmap_size=%lluKB frames=%llu", bitmap_size/1024, total_frames);
     klog_info("pmm_init: initialized sucessfully");
 }
 
@@ -89,7 +92,7 @@ phys_addr_t pmm_alloc_frame()
             return (byte * 8 + bit) * PAGE_SIZE;
         }
     }
-    kpanic("pmm_alloc_frame: out of memory");
+    panic("pmm_alloc_frame: out of memory");
 }
 
 phys_addr_t pmm_alloc_frames(size_t count)
@@ -121,7 +124,7 @@ phys_addr_t pmm_alloc_frames(size_t count)
         return run_start * PAGE_SIZE;
     }
 
-    kpanic("pmm_alloc_frames: out of contiguous memory");
+    panic("pmm_alloc_frames: out of contiguous memory");
 }
 
 void pmm_free_frame(phys_addr_t phys_addr)
@@ -214,7 +217,7 @@ size_t pmm_get_free_size()
     return free_frames * PAGE_SIZE;
 }
 
-size_t pmm_get_total_size()
+size_t pmm_get_tracked_address_size()
 {
     return total_frames * PAGE_SIZE;
 }

@@ -6,11 +6,12 @@ global _start
 section .text
 _start:
     xor rbp, rbp
-    mov rsp, stack_top
+    mov rsp, stack_start
+    cld         ; clears the df bit
     call kmain
 
 section .bss
 align 16
-stack_bottom:
-resb 65536
-stack_top:
+stack_end:
+resb 65536  ; 64KB of reserved memory
+stack_start:

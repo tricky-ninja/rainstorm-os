@@ -38,9 +38,6 @@ SECTIONS
     .rodata : {
         _RODATA_BEGIN = .;
         *(.rodata*)
-        _shell_modules_start = .;
-        KEEP(*(.shell_modules))
-        _shell_modules_end = .;
         _RODATA_END = .;
     } :rodata
 
@@ -58,6 +55,9 @@ SECTIONS
         _bss_end = .;
         _DATA_END = .;
     } :data
+
+    /DISCARD/ : { *(.eh_frame*) *(.note*) *(.comment) }
+
 
     _kernel_end_virt = ALIGN(0x1000);
     KERNEL_SIZE      = _kernel_end_virt - KERNEL_VMA;

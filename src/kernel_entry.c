@@ -5,14 +5,17 @@
 #include "limine.h"
 #include "utils/memory.h"
 #include "drivers/serial/serial.h"
-#include "utils/printf.h"
+#include "utils/kprintf.h"
 #include "utils/klog.h"
 #include "drivers/screen/framebuffer.h"
 #include "cpu/gdt.h"
 #include "cpu/idt.h"
 #include "cpu/isr.h"
 #include "memory/pmm.h"
+#include "memory/mm.h"
 #include "memory/paging.h"
+#include "drivers/screen/psf.h"
+#include "drivers/screen/tty.h"
 
 #define SECTION(x) __attribute__((used, section(x)))
 
@@ -68,7 +71,6 @@ void validate_limine_or_halt();
 phys_addr_t memory_init();
 void screen_init(phys_addr_t kernel_pml4);
 
-
 static void halt()
 {
     for (;;)
@@ -79,28 +81,30 @@ static void halt()
 }
 
 
+// TODO: review the order esp gdt and idt stuff, they might depend on paging
 void kmain()
 {
 
-    size_t bss_size = (size_t)((char *)&_bss_end - (char *)&_bss_start);
-    memset(&_bss_start, 0, bss_size);
-
     validate_limine_or_halt();
 
-    int serial_sink_id = serial_init(SERIAL_COM1_BASE);
-    kprintf_set_default_sink(serial_sink_id);
+    serial_init(SERIAL_COM1_BASE);
     klog_set_level(klog_level_debug);
 
-    kprintf("Hello from RainstormOS :)\n");
+    kprintf_ext(serial_write, NULL,"Hello from RainstormOS :)\n");
 
     gdt_init();
     idt_init();
-    klog_info("gdt and idt are working");
+    klog_info("gdt and idt and tss initialised");
 
     phys_addr_t kernel_pml4 = memory_init();
-    screen_init(kernel_pml4);
+    
 
-    klog_info("Halting....");
+    screen_init(kernel_pml4);
+    tty_init();
+    kprintf("Hello from Rainstorm OS ^-^\n");
+    klog_info("tty initialised");
+    
+    // kpanic("Reached the end of kmain. This should never happen.");
     halt();
 }
 
@@ -133,34 +137,31 @@ phys_addr_t memory_init()
         .rodata_end = (uint8_t*)PAGE_ALIGN_UP((uintptr_t)&_RODATA_END),
         .data_start = &_DATA_BEGIN,
         .data_end =  (uint8_t*)PAGE_ALIGN_UP((uintptr_t)&_DATA_END)
-    });
+    }, memmap_request.response);
 
     klog_info("Memory management stuff is working");
 
     return kernel_pml4;
 }
 
+
 void screen_init(phys_addr_t kernel_pml4)
 {
     struct limine_framebuffer *fb = fb_request.response->framebuffers[0];
     if (fb->memory_model != 1)
-        kpanic("screen_init: framebuffer memory_model is %u, expected 1", fb->memory_model);
+        panic("screen_init: framebuffer memory_model is %u, expected 1", fb->memory_model);
 
     size_t fb_size = fb->pitch * fb->height;
-    uint64_t fb_flags = PAGE_CACHE_DISABLE | PAGE_WRITABLE | PAGE_NO_EXECUTE | PAGE_GLOBAL | PAGE_PRESENT;
+    uint64_t fb_flags = PAGE_PAT | PAGE_WRITABLE | PAGE_NO_EXECUTE | PAGE_GLOBAL | PAGE_PRESENT;    // write combining
     phys_addr_t fb_phys = HHDM_VIRT_TO_PHYS((uint64_t)fb->address);
     if (pmm_is_frame_free(fb_phys))
-        kpanic("screen_init: framebuffer memory is free");
+        panic("screen_init: framebuffer memory is free");
     
 
     paging_map_range(kernel_pml4, (uint64_t)fb->address, HHDM_VIRT_TO_PHYS((uint64_t)fb->address), fb_size, fb_flags);
 
-    fb_init((framebuffer_t){
-        .address = fb->address,
-        .height = fb->height,
-        .width = fb->width,
-        .pitch = fb->pitch});
+    fb_init(fb->address, fb->width, fb->height, fb->pitch);
 
-    fb_clear_screen((fb_color_t){40, 40, 60});
     klog_info("Framebuffer up and working");
+    psf_verify_font();
 }

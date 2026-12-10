@@ -1,7 +1,7 @@
 #pragma once
 
 #include <stdint.h>
-#include "mm.h"
+#include "limine.h"
 #include "pmm.h"
 #include "utils/memory.h"
 
@@ -10,6 +10,7 @@
 #define PAGE_USER          ((uint64_t)(1ULL << 2))
 #define PAGE_WRITE_THROUGH ((uint64_t)(1ULL << 3))
 #define PAGE_CACHE_DISABLE ((uint64_t)(1ULL << 4))
+#define PAGE_PAT           ((uint64_t)(1ULL << 7))
 #define PAGE_GLOBAL        ((uint64_t)(1ULL << 8))
 #define PAGE_NO_EXECUTE    ((uint64_t)(1ULL << 63))
 
@@ -33,7 +34,7 @@ typedef struct kernel_segment_info
     uint8_t *data_end;
 } kernel_segment_info_t;
 
-phys_addr_t paging_init(phys_addr_t kernel_physical_base, uint64_t kernel_virtual_base, kernel_segment_info_t segment_info);
+phys_addr_t paging_init(phys_addr_t kernel_physical_base, uint64_t kernel_virtual_base, kernel_segment_info_t segment_info, struct limine_memmap_response *memap);
 
 void paging_switch_pml4(phys_addr_t pml4_phys);
 

@@ -59,4 +59,4 @@ void serial_configure_baud_rate(uint16_t com, uint16_t divisor);
  */
 int serial_init(uint16_t com);
 
-void serial_write(char ch);
+void serial_write(char ch, void *args);

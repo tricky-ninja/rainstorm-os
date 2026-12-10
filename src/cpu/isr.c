@@ -1,5 +1,6 @@
 #include "isr.h"
 #include "utils/klog.h"
+#include "utils/kprintf.h"
 
 static isr_handler_fn isr_handlers[256];
 
@@ -52,28 +53,8 @@ void isr_handler(Registers *regs)
 
         else
         {
-                uint64_t cr2;
-                asm volatile("mov %%cr2, %0" : "=r"(cr2));
-
-                kprintf("\n--- EXCEPTION: %s (vector=0x%llx) ---\n",
-                        exceptions[regs->interrupt_num], regs->interrupt_num);
-
-                kprintf("RIP=0x%016llx  RSP=0x%016llx  RBP=0x%016llx\n",
-                        regs->rip, regs->rsp, regs->rbp);
-                kprintf("RAX=0x%016llx  RBX=0x%016llx  RCX=0x%016llx  RDX=0x%016llx\n",
-                        regs->rax, regs->rbx, regs->rcx, regs->rdx);
-                kprintf("RSI=0x%016llx  RDI=0x%016llx\n",
-                        regs->rsi, regs->rdi);
-                kprintf("R8 =0x%016llx  R9 =0x%016llx  R10=0x%016llx  R11=0x%016llx\n",
-                        regs->r8, regs->r9, regs->r10, regs->r11);
-                kprintf("R12=0x%016llx  R13=0x%016llx  R14=0x%016llx  R15=0x%016llx\n",
-                        regs->r12, regs->r13, regs->r14, regs->r15);
-                kprintf("CS =0x%04llx  SS =0x%04llx  RFLAGS=0x%016llx\n",
-                        regs->cs, regs->ss, regs->rflags);
-                kprintf("CR2=0x%016llx  ERR=0x%016llx\n",
-                        cr2, regs->error_code);
-
-                kpanic("unhandled exception");
+                // TODO: print more details on panic log
+                panic("Unhandled exception: 0x%llx (%s)", regs->interrupt_num, exceptions[regs->interrupt_num]);
         }
 
         klog_debug("interrupt received %llu", regs->interrupt_num);

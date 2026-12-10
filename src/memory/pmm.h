@@ -29,4 +29,4 @@ void pmm_mark_allocated(phys_addr_t phys_addr);
 bool pmm_is_frame_free(phys_addr_t phys_addr);
 
 size_t pmm_get_free_size();
-size_t pmm_get_total_size();
+size_t pmm_get_tracked_address_size();

@@ -22,5 +22,9 @@ void idt_init()
     idtPtr.address = idt;
     memset(idt, 0, sizeof(idt_entry_t) * 256);
     isr_init();
+
+    // customise specific interupts if needed
+    idt[8].ist = 1; // Make double fault handler use tss.ist1
+
     _idt_load(&idtPtr);
 }

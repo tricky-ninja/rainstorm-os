@@ -21,6 +21,7 @@ _isr%1:
 
 %include "src/cpu/isr_gen.inc"
 
+; if new pushes are added, must ensure rsp is 16 byte alligned
 _isr_common:
     push rax
     push rbx
@@ -39,6 +40,7 @@ _isr_common:
     push r15
 
     mov rdi, rsp
+    cld             ; clears the df bit
     call isr_handler
 
     pop r15

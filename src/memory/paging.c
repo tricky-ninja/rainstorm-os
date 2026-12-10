@@ -1,4 +1,5 @@
 #include "paging.h"
+#include "mm.h"
 #include "utils/klog.h"
 
 static phys_addr_t kernel_pml4_entries[256];
@@ -9,8 +10,10 @@ void _paging_flush_tlb();
 void _paging_invalidate_page(uint64_t virt_addr);
 phys_addr_t _paging_get_current_dir();
 void _paging_enable_nxe();
+void _paging_enable_global();
+void _paging_enable_wc();
 
-phys_addr_t paging_init(phys_addr_t kernel_physical_base, uint64_t kernel_virtual_base, kernel_segment_info_t segment_info)
+phys_addr_t paging_init(phys_addr_t kernel_physical_base, uint64_t kernel_virtual_base, kernel_segment_info_t segment_info, struct limine_memmap_response *memmap)
 {
     phys_addr_t pml4_phys = pmm_alloc_frame();
     uint64_t *pml4_entries = (uint64_t *)HHDM_PHYS_TO_VIRT(pml4_phys);
@@ -26,8 +29,25 @@ phys_addr_t paging_init(phys_addr_t kernel_physical_base, uint64_t kernel_virtua
     }
 
     // map hhdm
-    size_t memsize = pmm_get_total_size();
-    paging_map_range(pml4_phys, g_hhdm_offset, 0, memsize, PAGE_WRITABLE | PAGE_GLOBAL | PAGE_NO_EXECUTE | PAGE_PRESENT);
+    for (uint64_t i = 0; i < memmap->entry_count; i++)
+    {
+        struct limine_memmap_entry *entry = memmap->entries[i];
+
+        if (entry->type == LIMINE_MEMMAP_RESERVED ||
+            entry->type == LIMINE_MEMMAP_FRAMEBUFFER ||
+            entry->type == LIMINE_MEMMAP_BAD_MEMORY)
+            continue;
+
+        if (entry->length == 0)
+            continue;
+
+        uint64_t phys_start = PAGE_ALIGN_DOWN(entry->base);
+        uint64_t phys_end = PAGE_ALIGN_UP(entry->base + entry->length);
+
+        uint64_t virt_start = g_hhdm_offset + phys_start;
+
+        paging_map_range(pml4_phys, virt_start, phys_start, phys_end - phys_start, PAGE_WRITABLE | PAGE_GLOBAL | PAGE_NO_EXECUTE | PAGE_PRESENT);
+    }
 
     // map kernel image
     size_t limine_size = (segment_info.limine_end - segment_info.limine_start);
@@ -48,10 +68,12 @@ phys_addr_t paging_init(phys_addr_t kernel_physical_base, uint64_t kernel_virtua
 
     for (size_t i = 0; i < 256; i++)
         kernel_pml4_entries[i] = pml4_entries[i + 256];
-    
+
+    _paging_enable_wc();
     _paging_enable_nxe();
+    _paging_enable_global();
     _paging_switch_dir(pml4_phys);
-    klog_debug("paging_init: paging initialised without crashing, pml4_phys=0x%p", pml4_phys);
+    klog_debug("paging_init: paging initialised without crashing, pml4_phys=0x%llx", pml4_phys);
     return pml4_phys;
 }
 
@@ -59,7 +81,7 @@ void paging_switch_pml4(phys_addr_t pml4_phys)
 {
     if (!IS_PAGE_ALIGNED(pml4_phys))
     {
-        klog_error("paging_switch_pml4: pml4 address is not page alligned 0x%p", pml4_phys);
+        klog_error("paging_switch_pml4: pml4 address is not page alligned 0x%llx", pml4_phys);
         return;
     }
 
@@ -81,7 +103,7 @@ void paging_destroy_pml4(phys_addr_t pml4_phys)
 {
     if (!IS_PAGE_ALIGNED(pml4_phys))
     {
-        klog_error("paging_switch_pml4: pml4 address is not page alligned 0x%p", pml4_phys);
+        klog_error("paging_switch_pml4: pml4 address is not page alligned 0x%llx", pml4_phys);
         return;
     }
 
@@ -119,19 +141,19 @@ void paging_map(phys_addr_t pml4_phys, uint64_t virt_addr, phys_addr_t phys_addr
 {
     if (!IS_PAGE_ALIGNED(pml4_phys))
     {
-        klog_error("paging_map: pml4 address is not page alligned 0x%p", pml4_phys);
+        klog_error("paging_map: pml4 address is not page alligned 0x%llx", pml4_phys);
         return;
     }
 
     if (!IS_PAGE_ALIGNED(virt_addr))
     {
-        klog_error("paging_map: virtual address is not page alligned 0x%p", virt_addr);
+        klog_error("paging_map: virtual address is not page alligned 0x%llx", virt_addr);
         return;
     }
 
     if (!IS_PAGE_ALIGNED(phys_addr))
     {
-        klog_error("paging_map: physical address is not page alligned 0x%p", phys_addr);
+        klog_error("paging_map: physical address is not page alligned 0x%llx", phys_addr);
         return;
     }
 
@@ -148,7 +170,7 @@ void paging_map(phys_addr_t pml4_phys, uint64_t virt_addr, phys_addr_t phys_addr
     if (!(pml4_entries[pml4_index] & PAGE_PRESENT))
     {
         phys_addr_t frame = pmm_alloc_frame();
-        memset((uint8_t*)HHDM_PHYS_TO_VIRT(frame), 0, PAGE_SIZE);
+        memset((uint8_t *)HHDM_PHYS_TO_VIRT(frame), 0, PAGE_SIZE);
         pml4_entries[pml4_index] = frame;
     }
 
@@ -158,7 +180,7 @@ void paging_map(phys_addr_t pml4_phys, uint64_t virt_addr, phys_addr_t phys_addr
     if (!(pdpt_entries[pdpt_index] & PAGE_PRESENT))
     {
         phys_addr_t frame = pmm_alloc_frame();
-        memset((uint8_t*)HHDM_PHYS_TO_VIRT(frame), 0, PAGE_SIZE);
+        memset((uint8_t *)HHDM_PHYS_TO_VIRT(frame), 0, PAGE_SIZE);
         pdpt_entries[pdpt_index] = frame;
     }
     pdpt_entries[pdpt_index] |= intermediate_flags;
@@ -167,15 +189,16 @@ void paging_map(phys_addr_t pml4_phys, uint64_t virt_addr, phys_addr_t phys_addr
     if (!(pd_entries[pd_index] & PAGE_PRESENT))
     {
         phys_addr_t frame = pmm_alloc_frame();
-        memset((uint8_t*)HHDM_PHYS_TO_VIRT(frame), 0, PAGE_SIZE);
+        memset((uint8_t *)HHDM_PHYS_TO_VIRT(frame), 0, PAGE_SIZE);
         pd_entries[pd_index] = frame;
     }
     pd_entries[pd_index] |= intermediate_flags;
     phys_addr_t pt_phys = pd_entries[pd_index] & PHYS_ADDR_MASK;
     uint64_t *pt_entries = (uint64_t *)HHDM_PHYS_TO_VIRT(pt_phys);
 
-    if (pt_entries[pt_index] & PAGE_PRESENT)
-        klog_warn("paging_map: remapping already mapped address 0x%p from 0x%p to 0x%p", virt_addr, (pt_entries[pt_index] & PHYS_ADDR_MASK), phys_addr);
+    if ((pt_entries[pt_index] & PAGE_PRESENT) &&
+        (pt_entries[pt_index] & PHYS_ADDR_MASK) != phys_addr)
+        klog_warn("paging_map: remapping already mapped address 0x%llx from 0x%llx to 0x%llx", virt_addr, (pt_entries[pt_index] & PHYS_ADDR_MASK), phys_addr);
 
     pt_entries[pt_index] = phys_addr | flags;
     _paging_invalidate_page(virt_addr);
@@ -185,19 +208,19 @@ void paging_map_range(phys_addr_t pml4_phys, uint64_t virt_addr, phys_addr_t phy
 {
     if (!IS_PAGE_ALIGNED(pml4_phys))
     {
-        klog_error("paging_map_range: pml4 address is not page alligned 0x%p", pml4_phys);
+        klog_error("paging_map_range: pml4 address is not page alligned 0x%llx", pml4_phys);
         return;
     }
 
     if (!IS_PAGE_ALIGNED(virt_addr))
     {
-        klog_error("paging_map_range: virtual address is not page alligned 0x%p", virt_addr);
+        klog_error("paging_map_range: virtual address is not page alligned 0x%llx", virt_addr);
         return;
     }
 
     if (!IS_PAGE_ALIGNED(phys_addr))
     {
-        klog_error("paging_map_range: physical address is not page alligned 0x%p", phys_addr);
+        klog_error("paging_map_range: physical address is not page alligned 0x%llx", phys_addr);
         return;
     }
 
@@ -213,13 +236,13 @@ void paging_unmap(phys_addr_t pml4_phys, uint64_t virt_addr)
 {
     if (!IS_PAGE_ALIGNED(pml4_phys))
     {
-        klog_error("paging_unmap: pml4 address is not page alligned 0x%p", pml4_phys);
+        klog_error("paging_unmap: pml4 address is not page alligned 0x%llx", pml4_phys);
         return;
     }
 
     if (!IS_PAGE_ALIGNED(virt_addr))
     {
-        klog_error("paging_unmap: virtual address is not page alligned 0x%p", virt_addr);
+        klog_error("paging_unmap: virtual address is not page alligned 0x%llx", virt_addr);
         return;
     }
 
@@ -231,7 +254,7 @@ void paging_unmap(phys_addr_t pml4_phys, uint64_t virt_addr)
     uint64_t *pml4_entries = (uint64_t *)HHDM_PHYS_TO_VIRT(pml4_phys);
     if (!(pml4_entries[pml4_index] & PAGE_PRESENT))
     {
-        klog_warn("paging_unmap: address 0x%p is not mapped", virt_addr);
+        klog_warn("paging_unmap: address 0x%llx is not mapped", virt_addr);
         return;
     }
 
@@ -239,7 +262,7 @@ void paging_unmap(phys_addr_t pml4_phys, uint64_t virt_addr)
     uint64_t *pdpt_entries = (uint64_t *)HHDM_PHYS_TO_VIRT(pdpt_phys);
     if (!(pdpt_entries[pdpt_index] & PAGE_PRESENT))
     {
-        klog_warn("paging_unmap: address 0x%p is not mapped", virt_addr);
+        klog_warn("paging_unmap: address 0x%llx is not mapped", virt_addr);
         return;
     }
 
@@ -247,7 +270,7 @@ void paging_unmap(phys_addr_t pml4_phys, uint64_t virt_addr)
     uint64_t *pd_entries = (uint64_t *)HHDM_PHYS_TO_VIRT(pd_phys);
     if (!(pd_entries[pd_index] & PAGE_PRESENT))
     {
-        klog_warn("paging_unmap: address 0x%p is not mapped", virt_addr);
+        klog_warn("paging_unmap: address 0x%llx is not mapped", virt_addr);
         return;
     }
 
@@ -255,7 +278,7 @@ void paging_unmap(phys_addr_t pml4_phys, uint64_t virt_addr)
     uint64_t *pt_entries = (uint64_t *)HHDM_PHYS_TO_VIRT(pt_phys);
     if (!(pt_entries[pt_index] & PAGE_PRESENT))
     {
-        klog_warn("paging_unmap: address 0x%p is not mapped", virt_addr);
+        klog_warn("paging_unmap: address 0x%llx is not mapped", virt_addr);
         return;
     }
     pt_entries[pt_index] = 0;
@@ -266,13 +289,13 @@ void paging_unmap_range(phys_addr_t pml4_phys, uint64_t virt_addr, size_t size)
 {
     if (!IS_PAGE_ALIGNED(pml4_phys))
     {
-        klog_error("paging_unmap_range: pml4 address is not page alligned 0x%p", pml4_phys);
+        klog_error("paging_unmap_range: pml4 address is not page alligned 0x%llx", pml4_phys);
         return;
     }
 
     if (!IS_PAGE_ALIGNED(virt_addr))
     {
-        klog_error("paging_unmap_range: virtual address is not page alligned 0x%p", virt_addr);
+        klog_error("paging_unmap_range: virtual address is not page alligned 0x%llx", virt_addr);
         return;
     }
 
@@ -288,7 +311,7 @@ bool paging_is_mapped(phys_addr_t pml4_phys, uint64_t virt_addr)
 {
     if (!IS_PAGE_ALIGNED(pml4_phys))
     {
-        klog_error("paging_is_mapped: pml4 address is not page alligned 0x%p", pml4_phys);
+        klog_error("paging_is_mapped: pml4 address is not page alligned 0x%llx", pml4_phys);
         return false;
     }
 
@@ -323,7 +346,7 @@ phys_addr_t paging_get_physical(phys_addr_t pml4_phys, uint64_t virt_addr)
 {
     if (!IS_PAGE_ALIGNED(pml4_phys))
     {
-        klog_error("paging_is_mapped: pml4 address is not page alligned 0x%p", pml4_phys);
+        klog_error("paging_is_mapped: pml4 address is not page alligned 0x%llx", pml4_phys);
         return PMM_INVALID_ADDRESS;
     }
 

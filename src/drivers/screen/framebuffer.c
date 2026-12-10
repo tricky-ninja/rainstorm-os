@@ -9,14 +9,22 @@
 #define GET_GREEN(px) (((px) >> 8)  & 0xFF)
 #define GET_BLUE(px)  (((px))       & 0xFF)
 
+typedef struct framebuffer_t {
+    uint32_t *address;
+    uint64_t width;
+    uint64_t height;
+    uint64_t pitch;
+    bool is_ready;
+} framebuffer_t;
+
 static framebuffer_t framebuffer = {0};
 
-void fb_init(framebuffer_t fb)
+void fb_init(uint32_t *address, uint64_t width, uint64_t height, uint64_t pitch)
 {
-    framebuffer.address = fb.address;
-    framebuffer.height = fb.height;
-    framebuffer.width = fb.width;
-    framebuffer.pitch = fb.pitch;
+    framebuffer.address = address;
+    framebuffer.width = width;
+    framebuffer.height = height;
+    framebuffer.pitch = pitch;
     framebuffer.is_ready = true;
 }
 
@@ -50,7 +58,7 @@ void fb_draw_image(uint32_t x, uint32_t y, uint32_t width, uint32_t height, cons
             uint32_t pixel = pixels[row * width + col];
             uint8_t alpha = (pixel >> 24) & 0xFF;
 
-            if (alpha == 0) continue;   // TODO: temporary
+            if (alpha == 0) continue;
             framebuffer.address[(y + row) * (framebuffer.pitch >> 2) + (x + col)] = pixel & 0x00FFFFFF;
         }
     }
@@ -81,4 +89,18 @@ fb_color_t fb_get_pixel(uint32_t x, uint32_t y)
         .green = GET_GREEN(color_int),
         .blue = GET_BLUE(color_int)
     };
+}
+
+uint64_t fb_get_width()
+{
+    return framebuffer.width;
+}
+uint64_t fb_get_height()
+{
+    return framebuffer.height;
+}
+
+bool fb_is_ready()
+{
+    return framebuffer.is_ready;
 }
